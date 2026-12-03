@@ -1,9 +1,5 @@
-# ============================================
-# WEB UI - Smoke Tests on Push
-# ============================================
-# Runs Web UI smoke tests when code is pushed to main
-# Tests are pulled from Automation-Testing repository
-# ============================================
+# Web UI Smoke Tests
+# Triggered on push to main
 
 name: Web UI Smoke Tests
 
@@ -11,87 +7,59 @@ on:
   push:
     branches:
       - main
-
-permissions:
-  contents: read
-
-env:
-  USER_EMAIL: ${{ secrets.USER_EMAIL }}
+  workflow_dispatch:
 
 jobs:
-  smoke-tests:
+  playwright-tests:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Display trigger info
-        run: |
-          echo "========================================"
-          echo "WEB UI SMOKE TESTS"
-          echo "========================================"
-          echo "Repository: ${{ github.repository }}"
-          echo "Branch: ${{ github.ref_name }}"
-          echo "Commit: ${{ github.sha }}"
-          echo "Triggered by: ${{ github.actor }}"
-          echo "========================================"
-
       - name: Checkout Automation-Testing repo
         uses: actions/checkout@v4
         with:
           repository: Awetism-Insights/Automation-Testing
           token: ${{ secrets.QA_REPO_TOKEN }}
-          path: automation-testing
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: automation-testing/awetism-insights/package-lock.json
+          cache-dependency-path: awetism-insights/package-lock.json
 
       - name: Install dependencies
-        working-directory: automation-testing/awetism-insights
+        working-directory: awetism-insights
         run: npm ci
 
       - name: Install Playwright browsers
-        working-directory: automation-testing/awetism-insights
+        working-directory: awetism-insights
         run: npx playwright install --with-deps chromium
 
-      - name: Run Authentication Setup
-        working-directory: automation-testing/awetism-insights
+      - name: Run auth setup
+        working-directory: awetism-insights
+        env:
+          USER_EMAIL: ${{ secrets.USER_EMAIL }}
         run: npm run test:setup
         continue-on-error: true
 
-      - name: Run Web UI Smoke Tests
-        working-directory: automation-testing/awetism-insights
-        run: |
-          echo "Running Web UI smoke tests..."
-          npx playwright test --no-deps --grep "@smoke" --project="User Web" --project="User Web No Auth"
+      - name: Run smoke tests
+        working-directory: awetism-insights
+        env:
+          USER_EMAIL: ${{ secrets.USER_EMAIL }}
+        run: npx playwright test --no-deps --grep "@smoke" --project="User Web" --project="User Web No Auth"
 
-      - name: Upload Test Report
+      - name: Upload report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: web-ui-smoke-report-${{ github.run_id }}
-          path: automation-testing/awetism-insights/playwright-report/
+          name: playwright-report
+          path: awetism-insights/playwright-report/
           retention-days: 7
-          if-no-files-found: ignore
 
-      - name: Upload Test Results
+      - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: web-ui-test-results-${{ github.run_id }}
-          path: automation-testing/awetism-insights/test-results/
+          name: test-results
+          path: awetism-insights/test-results/
           retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Generate Summary
-        if: always()
-        run: |
-          echo "## Web UI Smoke Test Results" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
-          echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Web-UI Commit | \`${{ github.sha }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| Branch | ${{ github.ref_name }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Triggered by | ${{ github.actor }} |" >> $GITHUB_STEP_SUMMARY
