@@ -1,81 +1,97 @@
 # ============================================
-# WEB UI REPOSITORY - Trigger QA Smoke Tests
+# WEB UI - Smoke Tests on Push
 # ============================================
-# File: .github/workflows/trigger-qa-smoke-tests.yml
-# Repository: Madhu-kato/Web-UI
-# Purpose: Trigger Web UI smoke tests in Automation-Testing repo
-#          when code is pushed to develop branch
+# Runs Web UI smoke tests when code is pushed to main
+# Tests are pulled from Automation-Testing repository
 # ============================================
 
-name: Trigger QA Web UI Smoke Tests
+name: Web UI Smoke Tests
 
 on:
   push:
     branches:
-      - develop  # QA/Staging environment
+      - main
+
+permissions:
+  contents: read
+
+env:
+  USER_EMAIL: ${{ secrets.USER_EMAIL }}
 
 jobs:
-  trigger-qa-smoke-tests:
+  smoke-tests:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Display Trigger Information
+      - name: Display trigger info
         run: |
           echo "========================================"
-          echo "TRIGGERING QA SMOKE TESTS"
+          echo "WEB UI SMOKE TESTS"
           echo "========================================"
-          echo "Source Repository: ${{ github.repository }}"
-          echo "Source Branch: ${{ github.ref_name }}"
-          echo "Source SHA: ${{ github.sha }}"
-          echo "Triggered By: ${{ github.actor }}"
+          echo "Repository: ${{ github.repository }}"
+          echo "Branch: ${{ github.ref_name }}"
+          echo "Commit: ${{ github.sha }}"
+          echo "Triggered by: ${{ github.actor }}"
           echo "========================================"
 
-      - name: Trigger Smoke Tests in Automation-Testing Repository
-        env:
-          QA_REPO_TOKEN: ${{ secrets.QA_REPO_TOKEN }}
+      - name: Checkout Automation-Testing repo
+        uses: actions/checkout@v4
+        with:
+          repository: Awetism-Insights/Automation-Testing
+          token: ${{ secrets.QA_REPO_TOKEN }}
+          path: automation-testing
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: automation-testing/awetism-insights/package-lock.json
+
+      - name: Install dependencies
+        working-directory: automation-testing/awetism-insights
+        run: npm ci
+
+      - name: Install Playwright browsers
+        working-directory: automation-testing/awetism-insights
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Authentication Setup
+        working-directory: automation-testing/awetism-insights
+        run: npm run test:setup
+        continue-on-error: true
+
+      - name: Run Web UI Smoke Tests
+        working-directory: automation-testing/awetism-insights
         run: |
-          # Validate token exists
-          if [ -z "$QA_REPO_TOKEN" ]; then
-            echo "ERROR: QA_REPO_TOKEN secret is not configured!"
-            echo "Please add a Personal Access Token with 'repo' scope as a repository secret."
-            exit 1
-          fi
+          echo "Running Web UI smoke tests..."
+          npx playwright test --no-deps --grep "@smoke" --project="User Web" --project="User Web No Auth"
 
-          # Trigger the smoke tests via repository_dispatch
-          HTTP_STATUS=$(curl -s -o response.json -w "%{http_code}" \
-            -X POST \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $QA_REPO_TOKEN" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            https://api.github.com/repos/Awetism-Insights/Automation-Testing/dispatches \
-            -d "{
-              \"event_type\": \"web-ui-smoke\",
-              \"client_payload\": {
-                \"repository\": \"${{ github.repository }}\",
-                \"branch\": \"${{ github.ref_name }}\",
-                \"sha\": \"${{ github.sha }}\",
-                \"actor\": \"${{ github.actor }}\",
-                \"run_id\": \"${{ github.run_id }}\",
-                \"run_url\": \"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"
-              }
-            }")
+      - name: Upload Test Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-ui-smoke-report-${{ github.run_id }}
+          path: automation-testing/awetism-insights/playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
 
-          echo "HTTP Status: $HTTP_STATUS"
+      - name: Upload Test Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-ui-test-results-${{ github.run_id }}
+          path: automation-testing/awetism-insights/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
-          if [ "$HTTP_STATUS" -eq 204 ]; then
-            echo ""
-            echo "========================================"
-            echo "SUCCESS: Smoke tests triggered!"
-            echo "========================================"
-            echo "Check the Automation-Testing repository for test results:"
-            echo "https://github.com/Awetism-Insights/Automation-Testing/actions"
-            echo "========================================"
-          else
-            echo ""
-            echo "========================================"
-            echo "ERROR: Failed to trigger smoke tests"
-            echo "========================================"
-            echo "Response:"
-            cat response.json
-            exit 1
-          fi
+      - name: Generate Summary
+        if: always()
+        run: |
+          echo "## Web UI Smoke Test Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Web-UI Commit | \`${{ github.sha }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Branch | ${{ github.ref_name }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Triggered by | ${{ github.actor }} |" >> $GITHUB_STEP_SUMMARY
