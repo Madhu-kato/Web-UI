@@ -4,8 +4,7 @@ name: Trigger QA Web UI Smoke Tests
 on:
   push:
     branches:
-      - develop
-      - release
+      - main
 
   workflow_dispatch:
 
