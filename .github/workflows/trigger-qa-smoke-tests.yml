@@ -1,27 +1,65 @@
+# Web UI Smoke Tests
+# Triggered on push to main
 
-name: Trigger QA Web UI Smoke Tests
+name: Web UI Smoke Tests
 
 on:
   push:
     branches:
       - main
-
   workflow_dispatch:
 
 jobs:
-  trigger-qa-tests:
+  playwright-tests:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Trigger QA Web UI Smoke Tests
-        uses: peter-evans/repository-dispatch@v3
+      - name: Checkout Automation-Testing repo
+        uses: actions/checkout@v4
         with:
-          token: ${{ secrets.QA_REPO_TOKEN }}
           repository: Awetism-Insights/Automation-Testing
-          event-type: web-ui-deploy
-          client-payload: |
-            {
-              "ref": "${{ github.sha }}",
-              "repository": "${{ github.repository }}",
-              "branch": "${{ github.ref_name }}"
-            }
+          token: ${{ secrets.QA_REPO_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: awetism-insights/package-lock.json
+
+      - name: Install dependencies
+        working-directory: awetism-insights
+        run: npm ci
+
+      - name: Install Playwright browsers
+        working-directory: awetism-insights
+        run: npx playwright install --with-deps chromium
+
+      - name: Run auth setup
+        working-directory: awetism-insights
+        env:
+          USER_EMAIL: ${{ secrets.USER_EMAIL }}
+        run: npm run test:setup
+        continue-on-error: true
+
+      - name: Run smoke tests
+        working-directory: awetism-insights
+        env:
+          USER_EMAIL: ${{ secrets.USER_EMAIL }}
+        run: npx playwright test --no-deps --grep "@smoke" --project="User Web" --project="User Web No Auth"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: awetism-insights/playwright-report/
+          retention-days: 7
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: awetism-insights/test-results/
+          retention-days: 7
