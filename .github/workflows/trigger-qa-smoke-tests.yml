@@ -1,65 +1,42 @@
-# Web UI Smoke Tests
-# Triggered on push to main
 
-name: Web UI Smoke Tests
+name: Trigger QA Smoke Tests
 
 on:
+  # Trigger when developer pushes code
   push:
     branches:
       - main
+      - staging
+
+  # Manual trigger
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  playwright-tests:
+  trigger-qa:
+    name: Trigger Automation Testing QA
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Automation-Testing repo
-        uses: actions/checkout@v4
-        with:
-          repository: Awetism-Insights/Automation-Testing
-          token: ${{ secrets.QA_REPO_TOKEN }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: awetism-insights/package-lock.json
-
-      - name: Install dependencies
-        working-directory: awetism-insights
-        run: npm ci
-
-      - name: Install Playwright browsers
-        working-directory: awetism-insights
-        run: npx playwright install --with-deps chromium
-
-      - name: Run auth setup
-        working-directory: awetism-insights
+      # 1. Trigger QA repository
+      - name: Trigger QA Smoke Tests
         env:
-          USER_EMAIL: ${{ secrets.USER_EMAIL }}
-        run: npm run test:setup
-        continue-on-error: true
-
-      - name: Run smoke tests
-        working-directory: awetism-insights
-        env:
-          USER_EMAIL: ${{ secrets.USER_EMAIL }}
-        run: npx playwright test --no-deps --grep "@smoke" --project="User Web" --project="User Web No Auth"
-
-      - name: Upload report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: awetism-insights/playwright-report/
-          retention-days: 7
-
-      - name: Upload results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results
-          path: awetism-insights/test-results/
-          retention-days: 7
+          QA_TOKEN: ${{ secrets.QA_DISPATCH_TOKEN }}
+        run: |
+          curl --fail-with-body --request POST \
+            --url https://api.github.com/repos/Awetism-Insights/Automation-Testing/dispatches \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $QA_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            --data "$(jq -n \
+              --arg branch "$GITHUB_REF_NAME" \
+              --arg commit "$GITHUB_SHA" \
+              '{
+                event_type: "web-ui-deploy",
+                client_payload: {
+                  branch: $branch,
+                  commit: $commit
+                }
+              }')"
